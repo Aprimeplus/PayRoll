@@ -320,8 +320,9 @@ class PayrollModule(ttk.Frame):
         self.current_user = current_user
 
         # เก็บข้อมูล Input ละเอียด: { 'EMP001': { 'ot': 500, 'tax': 100, ... }, ... }
-        self.payroll_inputs = {} 
+        self.payroll_inputs = {}
         self.last_payroll_results = []
+        self._last_loaded_period = None  # (year_ce, month_int) ของ load ล่าสุด
 
         self.THAI_MONTHS = {
             1: 'มกราคม', 2: 'กุมภาพันธ์', 3: 'มีนาคม', 4: 'เมษายน',
@@ -2207,7 +2208,11 @@ class PayrollModule(ttk.Frame):
         for i in self.tree_reg.get_children(): self.tree_reg.delete(i)
         for i in self.tree_cont.get_children(): self.tree_cont.delete(i)
 
-        self.payroll_inputs = {}
+        # ล้าง payroll_inputs เฉพาะเมื่อเดือน/ปีเปลี่ยน ป้องกันข้อมูล popup หายตอน reload
+        _current_period = self._get_selected_dates()
+        if _current_period != self._last_loaded_period:
+            self.payroll_inputs = {}
+            self._last_loaded_period = _current_period
 
         # reset ผลคำนวณเก่า เพื่อป้องกันพิมพ์สลิปผิดเดือน
         self.last_payroll_results = []
