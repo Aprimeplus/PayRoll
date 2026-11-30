@@ -1389,6 +1389,12 @@ class PayrollModule(ttk.Frame):
                 
                 self.payroll_inputs[emp_id_real] = new_data
                 self.input_tree.set(item_id, column="status", value="✅ บันทึกแล้ว")
+
+                # บันทึกลง DB แยกตามเดือน/ปี
+                y_ce, m_int = self._get_selected_dates()
+                if y_ce and m_int:
+                    hr_database.save_payroll_manual_input(emp_id_real, y_ce, m_int, new_data)
+
                 popup.destroy()
                 messagebox.showinfo("สำเร็จ", "บันทึกข้อมูลแล้ว กรุณากดปุ่ม 'ประมวลผล' เพื่ออัปเดตยอด")
             except: messagebox.showerror("Error", "กรุณากรอกตัวเลขให้ถูกต้อง (ห้ามมีตัวหนังสือในช่องยอดเงิน)")
@@ -2208,11 +2214,17 @@ class PayrollModule(ttk.Frame):
         for i in self.tree_reg.get_children(): self.tree_reg.delete(i)
         for i in self.tree_cont.get_children(): self.tree_cont.delete(i)
 
-        # ล้าง payroll_inputs เฉพาะเมื่อเดือน/ปีเปลี่ยน ป้องกันข้อมูล popup หายตอน reload
+        # โหลด inputs จาก DB ตามเดือน/ปีที่เลือก (merge กับที่กรอกใน session นี้)
         _current_period = self._get_selected_dates()
         if _current_period != self._last_loaded_period:
             self.payroll_inputs = {}
             self._last_loaded_period = _current_period
+        y_ce, m_int = _current_period
+        if y_ce and m_int:
+            db_inputs = hr_database.load_payroll_manual_inputs(y_ce, m_int)
+            for _eid, _data in db_inputs.items():
+                if _eid not in self.payroll_inputs:  # ไม่ทับข้อมูลที่เพิ่งกรอกใน session
+                    self.payroll_inputs[_eid] = _data
 
         # reset ผลคำนวณเก่า เพื่อป้องกันพิมพ์สลิปผิดเดือน
         self.last_payroll_results = []
