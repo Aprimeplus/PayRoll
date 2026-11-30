@@ -315,6 +315,21 @@ def init_db():
                 """)
             except Exception: conn.rollback()
 
+            # payroll_manual_inputs: เก็บข้อมูลที่กรอกใน popup แยกตาม emp/ปี/เดือน
+            try:
+                cursor.execute("""
+                    CREATE TABLE IF NOT EXISTS payroll_manual_inputs (
+                        id SERIAL PRIMARY KEY,
+                        emp_id TEXT NOT NULL,
+                        year INT NOT NULL,
+                        month INT NOT NULL,
+                        input_data JSONB NOT NULL DEFAULT '{}',
+                        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        UNIQUE (emp_id, year, month)
+                    );
+                """)
+            except Exception: conn.rollback()
+
             # 7. ตารางเที่ยวรถ (Details & Records)
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS employee_driving_details (
@@ -4130,5 +4145,47 @@ def update_daily_remark(emp_id, work_date, remark_text):
     except Exception as e:
         print(f"Error updating remark: {e}")
         return False
+    finally:
+        if conn: conn.close()
+
+
+def save_payroll_manual_input(emp_id, year, month, data):
+    """บันทึกข้อมูล popup รายรับ/รายจ่าย ลง DB แยกตาม emp/ปี/เดือน"""
+    import json
+    conn = get_db_connection()
+    if not conn: return False
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                INSERT INTO payroll_manual_inputs (emp_id, year, month, input_data, updated_at)
+                VALUES (%s, %s, %s, %s::jsonb, CURRENT_TIMESTAMP)
+                ON CONFLICT (emp_id, year, month) DO UPDATE SET
+                    input_data = EXCLUDED.input_data,
+                    updated_at = CURRENT_TIMESTAMP
+            """, (str(emp_id), year, month, json.dumps(data)))
+        conn.commit()
+        return True
+    except Exception as e:
+        conn.rollback()
+        print(f"Error save_payroll_manual_input: {e}")
+        return False
+    finally:
+        if conn: conn.close()
+
+
+def load_payroll_manual_inputs(year, month):
+    """โหลดข้อมูล popup ทั้งหมดของงวดเดือน/ปีที่ระบุ → {emp_id: data_dict}"""
+    conn = get_db_connection()
+    if not conn: return {}
+    try:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("""
+                SELECT emp_id, input_data FROM payroll_manual_inputs
+                WHERE year = %s AND month = %s
+            """, (year, month))
+            return {str(r['emp_id']): r['input_data'] for r in cur.fetchall()}
+    except Exception as e:
+        print(f"Error load_payroll_manual_inputs: {e}")
+        return {}
     finally:
         if conn: conn.close()
