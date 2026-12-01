@@ -43,9 +43,13 @@ class AttendanceModule(ttk.Frame):
         """เปิดหน้าต่างจัดการประวัติการลา พร้อมตัวกรอง เดือน/ปี และฟังก์ชันแก้ไข"""
         win = tk.Toplevel(self)
         win.title("📜 จัดการประวัติการลา")
-        win.geometry("1100x700") # ขยายขนาดนิดหน่อย
         win.transient(self)
         win.grab_set()
+        w, h = 1100, 700
+        self.update_idletasks()
+        px = self.winfo_rootx() + (self.winfo_width() - w) // 2
+        py = self.winfo_rooty() + (self.winfo_height() - h) // 2
+        win.geometry(f"{w}x{h}+{px}+{py}")
 
         # --- ส่วนตัวกรอง (Filter) ---
         filter_frame = ttk.LabelFrame(win, text=" ตัวกรองข้อมูล ", padding=10)
