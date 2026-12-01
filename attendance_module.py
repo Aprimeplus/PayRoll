@@ -89,7 +89,8 @@ class AttendanceModule(ttk.Frame):
 
         for col, head, w in zip(cols, headers, widths):
             self.history_tree.heading(col, text=head)
-            self.history_tree.column(col, width=w)
+            stretch = True if col == "reason" else False
+            self.history_tree.column(col, width=w, stretch=stretch)
 
         # Tag สีแยกประเภท
         self.history_tree.tag_configure('late_row', background='#FFF3CD')  # เหลืองอ่อน = มาสาย
@@ -100,6 +101,42 @@ class AttendanceModule(ttk.Frame):
         self.history_tree.configure(yscrollcommand=vsb.set)
         self.history_tree.pack(side="left", fill="both", expand=True)
         vsb.pack(side="right", fill="y")
+
+        # --- Tooltip แสดงหมายเหตุเต็มเมื่อ hover ---
+        _tip_win = [None]
+
+        def _show_tip(text, x, y):
+            _hide_tip()
+            if not text: return
+            tw = tk.Toplevel(win)
+            tw.wm_overrideredirect(True)
+            tw.wm_geometry(f"+{x+15}+{y+10}")
+            lbl = tk.Label(tw, text=text, background="#FFFACD", relief="solid",
+                           borderwidth=1, wraplength=400, justify="left",
+                           font=("Segoe UI", 9), padx=6, pady=4)
+            lbl.pack()
+            _tip_win[0] = tw
+
+        def _hide_tip(event=None):
+            if _tip_win[0]:
+                try: _tip_win[0].destroy()
+                except: pass
+                _tip_win[0] = None
+
+        def _on_tree_motion(event):
+            region = self.history_tree.identify_region(event.x, event.y)
+            item = self.history_tree.identify_row(event.y)
+            if region == "cell" and item:
+                vals = self.history_tree.item(item)['values']
+                reason = str(vals[6]) if len(vals) > 6 else ""
+                if reason and reason != "None":
+                    _show_tip(reason, event.x_root, event.y_root)
+                    return
+            _hide_tip()
+
+        self.history_tree.bind("<Motion>", _on_tree_motion)
+        self.history_tree.bind("<Leave>", _hide_tip)
+        win.bind("<Destroy>", _hide_tip)
 
         def load_data(event=None):
             for i in self.history_tree.get_children(): self.history_tree.delete(i)
