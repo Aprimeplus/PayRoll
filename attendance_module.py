@@ -245,9 +245,78 @@ class AttendanceModule(ttk.Frame):
 
             item_id = vals[0]
             self._open_edit_leave_popup(item_id, win, load_data)
+
+        def export_to_excel():
+            import openpyxl
+            from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+            from tkinter import filedialog
+            import os
+
+            rows = self.history_tree.get_children()
+            if not rows:
+                messagebox.showwarning("เตือน", "ไม่มีข้อมูลให้ Export")
+                return
+
+            filepath = filedialog.asksaveasfilename(
+                parent=win,
+                defaultextension=".xlsx",
+                filetypes=[("Excel files", "*.xlsx")],
+                initialfile="ประวัติการลา_มาสาย.xlsx",
+                title="บันทึกไฟล์ Excel"
+            )
+            if not filepath: return
+
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.title = "ประวัติการลา-มาสาย"
+
+            headers = ["ID", "รหัส", "ชื่อ-นามสกุล", "วันที่", "ประเภท", "จำนวนวัน/นาที", "หมายเหตุ"]
+            col_widths = [8, 10, 25, 14, 15, 16, 40]
+
+            # หัวตาราง
+            header_fill = PatternFill("solid", fgColor="2E75B6")
+            header_font = Font(bold=True, color="FFFFFF", size=11)
+            thin = Side(style="thin")
+            border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+            for ci, (h, w) in enumerate(zip(headers, col_widths), 1):
+                cell = ws.cell(row=1, column=ci, value=h)
+                cell.font = header_font
+                cell.fill = header_fill
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+                cell.border = border
+                ws.column_dimensions[chr(64 + ci)].width = w
+
+            ws.row_dimensions[1].height = 20
+
+            # ข้อมูล
+            late_fill = PatternFill("solid", fgColor="FFF3CD")
+            for ri, row_id in enumerate(rows, 2):
+                item = self.history_tree.item(row_id)
+                vals = item['values']
+                tags = item['tags']
+                is_late = 'late' in tags
+
+                for ci, val in enumerate(vals, 1):
+                    cell = ws.cell(row=ri, column=ci, value=str(val) if val != '' else '')
+                    cell.border = border
+                    cell.alignment = Alignment(vertical="center")
+                    if is_late:
+                        cell.fill = late_fill
+                    if ci in (1, 6):
+                        cell.alignment = Alignment(horizontal="center", vertical="center")
+
+            try:
+                wb.save(filepath)
+                messagebox.showinfo("สำเร็จ", f"Export เรียบร้อยแล้ว\n{os.path.basename(filepath)}")
+                os.startfile(filepath)
+            except Exception as e:
+                messagebox.showerror("Error", f"ไม่สามารถบันทึกได้: {e}")
+
         ttk.Button(btn_frame, text="❌ ลบรายการ", command=delete_entry).pack(side="right", padx=5)
-        ttk.Button(btn_frame, text="✏️ แก้ไข", command=edit_entry).pack(side="right", padx=5) # ปุ่มใหม่
+        ttk.Button(btn_frame, text="✏️ แก้ไข", command=edit_entry).pack(side="right", padx=5)
         ttk.Button(btn_frame, text="🔄 รีเฟรช", command=load_data).pack(side="right", padx=5)
+        ttk.Button(btn_frame, text="📤 Export Excel", command=export_to_excel).pack(side="left", padx=5)
 
     def _open_edit_leave_popup(self, leave_id, parent_win, refresh_callback):
         """(ฉบับแก้ไข V3) เพิ่ม 'เริ่มวันที่' ถึง 'สิ้นสุดวันที่' และคำนวณจำนวนวันอัตโนมัติ"""
