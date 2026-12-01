@@ -83,14 +83,18 @@ class AttendanceModule(ttk.Frame):
         
         cols = ("id", "emp_id", "name", "date", "type", "days", "reason")
         self.history_tree = ttk.Treeview(tree_frame, columns=cols, show="headings")
-        
-        headers = ["ID", "รหัส", "ชื่อ-นามสกุล", "วันที่ลา", "ประเภท", "จำนวนวัน", "หมายเหตุ"]
-        widths = [50, 80, 200, 100, 100, 80, 250]
-        
+
+        headers = ["ID", "รหัส", "ชื่อ-นามสกุล", "วันที่", "ประเภท", "จำนวนวัน/นาที", "หมายเหตุ"]
+        widths = [50, 80, 200, 100, 120, 100, 250]
+
         for col, head, w in zip(cols, headers, widths):
             self.history_tree.heading(col, text=head)
             self.history_tree.column(col, width=w)
-        
+
+        # Tag สีแยกประเภท
+        self.history_tree.tag_configure('late_row', background='#FFF3CD')  # เหลืองอ่อน = มาสาย
+        self.history_tree.tag_configure('leave_row', background='#FFFFFF')  # ขาว = ลา
+
         # Scrollbar
         vsb = ttk.Scrollbar(tree_frame, orient="vertical", command=self.history_tree.yview)
         self.history_tree.configure(yscrollcommand=vsb.set)
@@ -99,36 +103,59 @@ class AttendanceModule(ttk.Frame):
 
         def load_data(event=None):
             for i in self.history_tree.get_children(): self.history_tree.delete(i)
-            
+
             # รับค่าจาก Filter
             selected_emp = self.history_emp_filter.get()
             target_id = selected_emp.split(" - ")[0] if selected_emp != "--- แสดงทั้งหมด ---" else None
-            
+
             # แปลงเดือนไทยเป็นเลข (ถ้าเลือก "ทุกเดือน" ให้เป็น None)
             selected_month_str = self.filter_month.get()
             target_month = self.MONTH_TO_INT.get(selected_month_str) if selected_month_str != "ทุกเดือน" else None
-            
+
             # แปลงปี พ.ศ. เป็น ค.ศ.
             target_year = int(self.filter_year.get()) - 543
-            
-            # เรียกฟังก์ชันใหม่ใน Database (ต้องไปเพิ่มฟังก์ชันนี้ใน hr_database.py ด้วยนะครับ)
-            # ถ้ายังไม่ได้ทำ ให้ใช้ของเดิมไปก่อน แล้วค่อยไปแก้ทีหลัง
-            # history = hr_database.get_leave_history_filtered(target_id, target_month, target_year) 
-            
-            # *ชั่วคราว: ใช้ฟังก์ชันเดิมแล้วกรองด้วย Python (ถ้าข้อมูลไม่เยอะมาก)*
-            all_history = hr_database.get_employee_leave_history(target_id) # ฟังก์ชันเดิมดึงมาหมด
-            
-            for item in all_history:
-                # กรองเดือน/ปี
-                l_date = item['leave_date'] # เป็น datetime object
+
+            # --- โหลดประวัติการลา ---
+            all_leave = hr_database.get_employee_leave_history(target_id)
+            leave_rows = []
+            for item in all_leave:
+                l_date = item['leave_date']
                 if target_year and l_date.year != target_year: continue
                 if target_month and l_date.month != target_month: continue
-                
-                self.history_tree.insert("", "end", values=(
-                    item['leave_id'], item['emp_id'], f"{item['fname']} {item['lname']}",
-                    hr_database.date_to_thai_str(item['leave_date']),
-                    item['leave_type'], item['num_days'], item['reason']
-                ))
+                leave_rows.append({
+                    'sort_date': l_date,
+                    'row_type': 'leave',
+                    'values': (
+                        item['leave_id'], item['emp_id'], f"{item['fname']} {item['lname']}",
+                        hr_database.date_to_thai_str(item['leave_date']),
+                        item['leave_type'], item['num_days'], item['reason'] or ''
+                    )
+                })
+
+            # --- โหลดประวัติมาสาย ---
+            all_late = hr_database.get_employee_late_history(target_id)
+            late_rows = []
+            for item in all_late:
+                l_date = item['late_date']
+                if target_year and l_date.year != target_year: continue
+                if target_month and l_date.month != target_month: continue
+                late_rows.append({
+                    'sort_date': l_date,
+                    'row_type': 'late',
+                    'values': (
+                        item['late_id'], item['emp_id'], f"{item['fname']} {item['lname']}",
+                        hr_database.date_to_thai_str(item['late_date']),
+                        'มาสาย', f"{item['minutes_late']} นาที", item['reason'] or ''
+                    )
+                })
+
+            # รวมและเรียงตามวันที่ ล่าสุดก่อน
+            all_rows = leave_rows + late_rows
+            all_rows.sort(key=lambda r: r['sort_date'], reverse=True)
+
+            for r in all_rows:
+                tag = 'late_row' if r['row_type'] == 'late' else 'leave_row'
+                self.history_tree.insert("", "end", values=r['values'], tags=(tag, r['row_type']))
 
         # Bind Events (กดเลือกแล้วโหลดเลย)
         self.history_emp_filter.bind("<<ComboboxSelected>>", load_data)
@@ -146,10 +173,18 @@ class AttendanceModule(ttk.Frame):
             if not selected:
                 messagebox.showwarning("เตือน", "กรุณาเลือกรายการที่ต้องการลบ")
                 return
-            
-            vals = self.history_tree.item(selected[0])['values']
+
+            item_data = self.history_tree.item(selected[0])
+            vals = item_data['values']
+            tags = item_data['tags']
+            row_type = 'late' if 'late' in tags else 'leave'
+
             if messagebox.askyesno("ยืนยัน", f"ต้องการลบประวัติของ {vals[2]} วันที่ {vals[3]} ใช่หรือไม่?"):
-                if hr_database.delete_leave_record_by_id(vals[0]):
+                if row_type == 'late':
+                    success = hr_database.delete_late_record_by_id(vals[0])
+                else:
+                    success = hr_database.delete_leave_record_by_id(vals[0])
+                if success:
                     messagebox.showinfo("สำเร็จ", "ลบข้อมูลเรียบร้อยแล้ว")
                     load_data()
 
@@ -159,13 +194,17 @@ class AttendanceModule(ttk.Frame):
             if not selected:
                 messagebox.showwarning("เตือน", "กรุณาเลือกรายการที่ต้องการแก้ไข")
                 return
-            
-            # ดึงข้อมูลจาก Treeview
-            vals = self.history_tree.item(selected[0])['values']
-            item_id = vals[0] # คอลัมน์แรกคือ ID (ตรวจสอบว่าใช่ ID ของตาราง leave_records จริงไหม)
 
-            print(f"DEBUG: เลือกรายการ ID จาก Treeview = {item_id}") # <--- เช็คว่าได้ ID ถูกไหม
-            
+            item_data = self.history_tree.item(selected[0])
+            vals = item_data['values']
+            tags = item_data['tags']
+            row_type = 'late' if 'late' in tags else 'leave'
+
+            if row_type == 'late':
+                messagebox.showinfo("แจ้งเตือน", "ข้อมูลมาสายไม่รองรับการแก้ไขในหน้านี้\nกรุณาไปแก้ไขที่ส่วนบันทึกการมาสาย")
+                return
+
+            item_id = vals[0]
             self._open_edit_leave_popup(item_id, win, load_data)
         ttk.Button(btn_frame, text="❌ ลบรายการ", command=delete_entry).pack(side="right", padx=5)
         ttk.Button(btn_frame, text="✏️ แก้ไข", command=edit_entry).pack(side="right", padx=5) # ปุ่มใหม่

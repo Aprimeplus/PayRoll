@@ -4128,6 +4128,48 @@ def delete_leave_record_by_id(leave_id):
         print(f"Error deleting: {e}")
         return False
 
+def get_employee_late_history(emp_id=None):
+    """ดึงประวัติการมาสาย (รองรับกรองรายคน)"""
+    conn = get_db_connection()
+    if not conn: return []
+    try:
+        with conn.cursor(cursor_factory=extras.DictCursor) as cursor:
+            query = """
+                SELECT l.late_id, l.emp_id, e.fname, e.lname, l.late_date,
+                       l.minutes_late, l.reason
+                FROM employee_late_records l
+                JOIN employees e ON l.emp_id = e.emp_id
+                WHERE 1=1
+            """
+            params = []
+            if emp_id:
+                query += " AND l.emp_id = %s"
+                params.append(str(emp_id))
+            query += " ORDER BY l.late_date DESC"
+            cursor.execute(query, params)
+            return [dict(row) for row in cursor.fetchall()]
+    except Exception as e:
+        print(f"Error get_employee_late_history: {e}")
+        return []
+    finally:
+        conn.close()
+
+def delete_late_record_by_id(late_id):
+    """ลบประวัติมาสายตาม late_id"""
+    conn = get_db_connection()
+    if not conn: return False
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("DELETE FROM employee_late_records WHERE late_id = %s", (late_id,))
+        conn.commit()
+        return True
+    except Exception as e:
+        print(f"Error deleting late record: {e}")
+        conn.rollback()
+        return False
+    finally:
+        conn.close()
+
 def update_daily_remark(emp_id, work_date, remark_text):
     """บันทึกหมายเหตุรายวันจากหน้า Popup"""
     conn = get_db_connection()
