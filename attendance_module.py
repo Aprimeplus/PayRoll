@@ -159,13 +159,14 @@ class AttendanceModule(ttk.Frame):
                 l_date = item['leave_date']
                 if target_year and l_date.year != target_year: continue
                 if target_month and l_date.month != target_month: continue
+                reason_clean = str(item['reason'] or '').replace('\n', ' ').replace('\r', '').strip()
                 leave_rows.append({
                     'sort_date': l_date,
                     'row_type': 'leave',
                     'values': (
                         item['leave_id'], item['emp_id'], f"{item['fname']} {item['lname']}",
                         hr_database.date_to_thai_str(item['leave_date']),
-                        item['leave_type'], item['num_days'], item['reason'] or ''
+                        item['leave_type'], item['num_days'], reason_clean
                     )
                 })
 
@@ -176,13 +177,14 @@ class AttendanceModule(ttk.Frame):
                 l_date = item['late_date']
                 if target_year and l_date.year != target_year: continue
                 if target_month and l_date.month != target_month: continue
+                reason_clean = str(item['reason'] or '').replace('\n', ' ').replace('\r', '').strip()
                 late_rows.append({
                     'sort_date': l_date,
                     'row_type': 'late',
                     'values': (
                         item['late_id'], item['emp_id'], f"{item['fname']} {item['lname']}",
                         hr_database.date_to_thai_str(item['late_date']),
-                        'มาสาย', f"{item['minutes_late']} นาที", item['reason'] or ''
+                        'มาสาย', f"{item['minutes_late']} นาที", reason_clean
                     )
                 })
 
