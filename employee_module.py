@@ -1678,17 +1678,31 @@ class EmployeeModule(ttk.Frame):
         docs = hr_database.get_all_employee_documents(emp_id)
         for doc in docs:
             desc = str(doc.get("description", ""))
-            if desc == "สำเนาบัตร ปปช":
+            cat_desc = desc.split("|", 1)[0]  # ตัดชื่อไฟล์ออกก่อนตรวจประเภท
+            if cat_desc == "สำเนาบัตร ปปช":
                 cat_key = "id_copy"
-            elif desc == "ทะเบียนบ้าน":
+            elif cat_desc == "ทะเบียนบ้าน":
                 cat_key = "house_reg"
-            elif desc.startswith("อื่นๆ"):
+            elif cat_desc.startswith("อื่นๆ"):
                 cat_key = "other"
             else:
                 continue  # ประเภทอื่น (guarantee, warning) ข้ามไป
-            fname = os.path.basename(doc["file_path"])
-            note = desc[len("อื่นๆ:"):].strip() if ":" in desc else ""
-            display = f"{note} — {fname}" if note else fname
+            # แสดงชื่อไฟล์เดิม + วันที่อัพโหลด
+            # description format: "category|original_name" (ใหม่) หรือ "category" (เก่า)
+            parts = desc.split("|", 1)
+            if len(parts) == 2:
+                display_name = parts[1]
+                cat_desc = parts[0]
+            else:
+                display_name = os.path.basename(doc["file_path"])
+                cat_desc = desc
+            note = cat_desc[len("อื่นๆ:"):].strip() if cat_desc.startswith("อื่นๆ:") else ""
+            uploaded_at = doc.get("uploaded_at")
+            date_str = uploaded_at.strftime("%d/%m/%y") if uploaded_at else ""
+            if note:
+                display = f"[{date_str}] {note} — {display_name}"
+            else:
+                display = f"[{date_str}] {display_name}"
             self._doc_listboxes[cat_key].insert(tk.END, display)
             self._doc_data[cat_key].append({
                 "doc_id": doc["doc_id"],
@@ -1713,33 +1727,27 @@ class EmployeeModule(ttk.Frame):
         )
         if not source_path:
             return
-        _, ext = os.path.splitext(os.path.basename(source_path))
+        if not os.path.exists(NETWORK_UPLOAD_PATH):
+            messagebox.showerror("Network Error",
+                f"ไม่พบโฟลเดอร์เก็บไฟล์ที่ Server:\n{NETWORK_UPLOAD_PATH}\n\n"
+                "กรุณาตรวจสอบการเชื่อมต่อเครือข่ายก่อนอัพโหลด")
+            return
+        original_name = os.path.basename(source_path)
+        _, ext = os.path.splitext(original_name)
         timestamp = int(datetime.now().timestamp())
-        dest_folder = NETWORK_UPLOAD_PATH
-        if os.path.exists(dest_folder):
-            unique_name = f"{emp_id}_{cat_key}_{timestamp}{ext}"
-            dest_path = os.path.join(dest_folder, unique_name)
-            try:
-                shutil.copy(source_path, dest_path)
-            except Exception as e:
-                messagebox.showerror("Upload Failed", f"ไม่สามารถอัปโหลดได้:\n{e}")
-                return
-        else:
-            # ถ้าไม่มี network path ให้ใช้โฟลเดอร์ local แทน
-            local_folder = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                        "employee_docs", emp_id)
-            os.makedirs(local_folder, exist_ok=True)
-            unique_name = f"{cat_key}_{timestamp}{ext}"
-            dest_path = os.path.join(local_folder, unique_name)
-            try:
-                shutil.copy(source_path, dest_path)
-            except Exception as e:
-                messagebox.showerror("Upload Failed", f"ไม่สามารถอัปโหลดได้:\n{e}")
-                return
+        unique_name = f"{emp_id}_{cat_key}_{timestamp}{ext}"
+        dest_path = os.path.join(NETWORK_UPLOAD_PATH, unique_name)
+        try:
+            shutil.copy(source_path, dest_path)
+        except Exception as e:
+            messagebox.showerror("Upload Failed", f"ไม่สามารถอัปโหลดได้:\n{e}")
+            return
 
-        desc = self._DOC_DESC_MAP.get(cat_key, cat_label)
+        # เก็บชื่อไฟล์เดิมใน description: "category|original_name"
+        cat_desc = self._DOC_DESC_MAP.get(cat_key, cat_label)
         if cat_key == "other" and note:
-            desc = f"อื่นๆ:{note}"
+            cat_desc = f"อื่นๆ:{note}"
+        desc = f"{cat_desc}|{original_name}"
         if hr_database.add_employee_document(emp_id, desc, dest_path):
             self._load_doc_attachments()
         else:
