@@ -15,7 +15,7 @@ from custom_widgets import DateDropdown # <--- (Import เข้ามา)
 import shutil
 from datetime import datetime, timedelta, time # <--- (เพิ่ม time)
 
-NETWORK_UPLOAD_PATH = r"\\192.168.1.51\HR_System_Documents"
+NETWORK_UPLOAD_PATH = r"\\192.168.1.59\HR_System_Documents"
 
 class EmployeeModule(ttk.Frame):
 
