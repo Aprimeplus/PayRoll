@@ -8,6 +8,7 @@ from datetime import datetime
 import pandas as pd             
 from fpdf import FPDF          
 import os
+import threading
 import hr_database
 import json
 from custom_widgets import DateDropdown # <--- (Import เข้ามา)
@@ -1727,31 +1728,53 @@ class EmployeeModule(ttk.Frame):
         )
         if not source_path:
             return
-        if not os.path.exists(NETWORK_UPLOAD_PATH):
-            messagebox.showerror("Network Error",
-                f"ไม่พบโฟลเดอร์เก็บไฟล์ที่ Server:\n{NETWORK_UPLOAD_PATH}\n\n"
-                "กรุณาตรวจสอบการเชื่อมต่อเครือข่ายก่อนอัพโหลด")
-            return
+
         original_name = os.path.basename(source_path)
         _, ext = os.path.splitext(original_name)
         timestamp = int(datetime.now().timestamp())
         unique_name = f"{emp_id}_{cat_key}_{timestamp}{ext}"
         dest_path = os.path.join(NETWORK_UPLOAD_PATH, unique_name)
-        try:
-            shutil.copy(source_path, dest_path)
-        except Exception as e:
-            messagebox.showerror("Upload Failed", f"ไม่สามารถอัปโหลดได้:\n{e}")
-            return
-
-        # เก็บชื่อไฟล์เดิมใน description: "category|original_name"
         cat_desc = self._DOC_DESC_MAP.get(cat_key, cat_label)
         if cat_key == "other" and note:
             cat_desc = f"อื่นๆ:{note}"
         desc = f"{cat_desc}|{original_name}"
-        if hr_database.add_employee_document(emp_id, desc, dest_path):
-            self._load_doc_attachments()
-        else:
-            messagebox.showerror("Error", "บันทึกข้อมูลล้มเหลว")
+
+        # แสดง overlay "กำลังอัพโหลด..." ไม่ให้กดซ้ำ
+        overlay = tk.Toplevel(self)
+        overlay.overrideredirect(True)
+        overlay.grab_set()
+        self.update_idletasks()
+        ox = self.winfo_rootx() + self.winfo_width() // 2 - 120
+        oy = self.winfo_rooty() + self.winfo_height() // 2 - 30
+        overlay.geometry(f"240x60+{ox}+{oy}")
+        tk.Label(overlay, text="⏳ กำลังอัพโหลด...", font=("Segoe UI", 11),
+                 bg="#2E75B6", fg="white", pady=18).pack(fill="both", expand=True)
+
+        def do_upload():
+            error_msg = None
+            try:
+                if not os.path.exists(NETWORK_UPLOAD_PATH):
+                    error_msg = (f"ไม่พบโฟลเดอร์เก็บไฟล์ที่ Server:\n{NETWORK_UPLOAD_PATH}\n\n"
+                                 "กรุณาตรวจสอบการเชื่อมต่อเครือข่ายก่อนอัพโหลด")
+                else:
+                    shutil.copy(source_path, dest_path)
+            except Exception as e:
+                error_msg = str(e)
+
+            def on_done():
+                try: overlay.destroy()
+                except: pass
+                if error_msg:
+                    messagebox.showerror("Upload Failed", error_msg)
+                else:
+                    if hr_database.add_employee_document(emp_id, desc, dest_path):
+                        self._load_doc_attachments()
+                    else:
+                        messagebox.showerror("Error", "บันทึกข้อมูลล้มเหลว")
+
+            self.after(0, on_done)
+
+        threading.Thread(target=do_upload, daemon=True).start()
 
     def _view_doc_attachment(self, cat_key):
         lb = self._doc_listboxes[cat_key]
