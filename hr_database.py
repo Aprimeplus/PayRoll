@@ -1515,6 +1515,24 @@ def delete_document(doc_id):
     finally:
         if conn: conn.close()
 
+def get_all_employee_documents(emp_id):
+    """ดึงเอกสารแนบทั้งหมดของพนักงาน (ทุก description)"""
+    conn = get_db_connection()
+    if not conn: return []
+    try:
+        with conn.cursor(cursor_factory=extras.DictCursor) as cursor:
+            cursor.execute(
+                "SELECT doc_id, description, file_path, uploaded_at FROM employee_documents "
+                "WHERE emp_id = %s ORDER BY uploaded_at DESC",
+                (emp_id,)
+            )
+            return [dict(r) for r in cursor.fetchall()]
+    except Exception as e:
+        print(f"Error get_all_employee_documents: {e}")
+        return []
+    finally:
+        conn.close()
+
 def add_employee_leave(emp_id, leave_date, leave_type, num_days, reason="", leave_start_time=None, leave_end_time=None):
     """
     (ฉบับแก้ไข V71.0 - Support Time Arguments)

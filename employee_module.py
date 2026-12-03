@@ -512,9 +512,44 @@ class EmployeeModule(ttk.Frame):
         self.current_address_text.grid(row=1, column=1, sticky="w", pady=8)
         
         copy_btn = ttk.Button(address_frame, text="📋 คัดลอกจากที่อยู่บัตร", width=20,
-                             command=lambda: self.current_address_text.delete("1.0", tk.END) or 
+                             command=lambda: self.current_address_text.delete("1.0", tk.END) or
                                            self.current_address_text.insert("1.0", self.address_text.get("1.0", "end-1c")))
         copy_btn.grid(row=2, column=1, sticky="w", pady=5)
+
+        # --- เอกสารแนบ ---
+        doc_frame = ttk.LabelFrame(scroll_frame, text="  📎 เอกสารแนบ  ", padding=15)
+        doc_frame.pack(fill="both", expand=True, pady=(0, 15))
+
+        DOC_CATEGORIES = [
+            ("สำเนาบัตร ปปช", "id_copy"),
+            ("ทะเบียนบ้าน",   "house_reg"),
+            ("อื่นๆ",         "other"),
+        ]
+        self._doc_listboxes = {}
+        self._doc_data = {}  # cat_key → list of {doc_id, file_path, label}
+
+        for ci, (cat_label, cat_key) in enumerate(DOC_CATEGORIES):
+            cat_frame = ttk.LabelFrame(doc_frame, text=f"  {cat_label}  ", padding=8)
+            cat_frame.grid(row=0, column=ci, sticky="nsew", padx=6, pady=4)
+            doc_frame.columnconfigure(ci, weight=1)
+
+            lb = tk.Listbox(cat_frame, height=5, font=("Segoe UI", 9),
+                            selectmode="single", activestyle="none")
+            lb.pack(fill="both", expand=True, pady=(0, 5))
+            self._doc_listboxes[cat_key] = lb
+            self._doc_data[cat_key] = []
+
+            btn_row = ttk.Frame(cat_frame)
+            btn_row.pack(fill="x")
+            ttk.Button(btn_row, text="📂 อัพโหลด", width=10,
+                       command=lambda k=cat_key, l=cat_label: self._upload_doc_attachment(k, l)
+                       ).pack(side="left", padx=2)
+            ttk.Button(btn_row, text="👁 เปิดดู", width=8,
+                       command=lambda k=cat_key: self._view_doc_attachment(k)
+                       ).pack(side="left", padx=2)
+            ttk.Button(btn_row, text="🗑 ลบ", width=6,
+                       command=lambda k=cat_key: self._delete_doc_attachment(k)
+                       ).pack(side="left", padx=2)
 
         canvas.bind("<Enter>", lambda e, c=canvas: c.bind_all("<MouseWheel>", lambda ev: self._on_mousewheel(ev, c)))
         canvas.bind("<Leave>", lambda e: self.unbind_all("<MouseWheel>"))
@@ -1624,6 +1659,131 @@ class EmployeeModule(ttk.Frame):
             self.current_guarantee_doc_id = None
             self.current_guarantee_file_path = None
 
+    # ---- เอกสารแนบ (สำเนาบัตร / ทะเบียนบ้าน / อื่นๆ) ----
+
+    _DOC_DESC_MAP = {
+        "id_copy":  "สำเนาบัตร ปปช",
+        "house_reg": "ทะเบียนบ้าน",
+        "other":    "อื่นๆ",
+    }
+
+    def _load_doc_attachments(self):
+        emp_id = self.emp_id_entry.get()
+        # ล้าง listbox ทุกหมวด
+        for k in self._doc_listboxes:
+            self._doc_listboxes[k].delete(0, tk.END)
+            self._doc_data[k] = []
+        if not emp_id:
+            return
+        docs = hr_database.get_all_employee_documents(emp_id)
+        for doc in docs:
+            desc = str(doc.get("description", ""))
+            if desc == "สำเนาบัตร ปปช":
+                cat_key = "id_copy"
+            elif desc == "ทะเบียนบ้าน":
+                cat_key = "house_reg"
+            elif desc.startswith("อื่นๆ"):
+                cat_key = "other"
+            else:
+                continue  # ประเภทอื่น (guarantee, warning) ข้ามไป
+            fname = os.path.basename(doc["file_path"])
+            note = desc[len("อื่นๆ:"):].strip() if ":" in desc else ""
+            display = f"{note} — {fname}" if note else fname
+            self._doc_listboxes[cat_key].insert(tk.END, display)
+            self._doc_data[cat_key].append({
+                "doc_id": doc["doc_id"],
+                "file_path": doc["file_path"],
+            })
+
+    def _upload_doc_attachment(self, cat_key, cat_label):
+        emp_id = self.emp_id_entry.get()
+        if not emp_id:
+            messagebox.showwarning("ข้อผิดพลาด", "กรุณากรอกรหัสพนักงานก่อนอัปโหลดไฟล์")
+            return
+        # ถามโน้ตสำหรับ "อื่นๆ"
+        note = ""
+        if cat_key == "other":
+            note = simpledialog.askstring("หมายเหตุ", "ระบุชื่อ/รายละเอียดเอกสาร:", parent=self)
+            if note is None:
+                return
+            note = note.strip()
+        source_path = filedialog.askopenfilename(
+            title=f"เลือกไฟล์สำหรับ {cat_label}",
+            filetypes=[("เอกสาร", "*.pdf *.jpg *.jpeg *.png"), ("All Files", "*.*")]
+        )
+        if not source_path:
+            return
+        _, ext = os.path.splitext(os.path.basename(source_path))
+        timestamp = int(datetime.now().timestamp())
+        dest_folder = NETWORK_UPLOAD_PATH
+        if os.path.exists(dest_folder):
+            unique_name = f"{emp_id}_{cat_key}_{timestamp}{ext}"
+            dest_path = os.path.join(dest_folder, unique_name)
+            try:
+                shutil.copy(source_path, dest_path)
+            except Exception as e:
+                messagebox.showerror("Upload Failed", f"ไม่สามารถอัปโหลดได้:\n{e}")
+                return
+        else:
+            # ถ้าไม่มี network path ให้ใช้โฟลเดอร์ local แทน
+            local_folder = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                        "employee_docs", emp_id)
+            os.makedirs(local_folder, exist_ok=True)
+            unique_name = f"{cat_key}_{timestamp}{ext}"
+            dest_path = os.path.join(local_folder, unique_name)
+            try:
+                shutil.copy(source_path, dest_path)
+            except Exception as e:
+                messagebox.showerror("Upload Failed", f"ไม่สามารถอัปโหลดได้:\n{e}")
+                return
+
+        desc = self._DOC_DESC_MAP.get(cat_key, cat_label)
+        if cat_key == "other" and note:
+            desc = f"อื่นๆ:{note}"
+        if hr_database.add_employee_document(emp_id, desc, dest_path):
+            self._load_doc_attachments()
+        else:
+            messagebox.showerror("Error", "บันทึกข้อมูลล้มเหลว")
+
+    def _view_doc_attachment(self, cat_key):
+        lb = self._doc_listboxes[cat_key]
+        sel = lb.curselection()
+        if not sel:
+            messagebox.showwarning("เตือน", "กรุณาเลือกไฟล์ที่ต้องการเปิด")
+            return
+        idx = sel[0]
+        file_path = self._doc_data[cat_key][idx]["file_path"]
+        if not os.path.exists(file_path):
+            messagebox.showerror("ไม่พบไฟล์", f"ไม่พบไฟล์:\n{file_path}")
+            return
+        try:
+            os.startfile(file_path)
+        except Exception as e:
+            messagebox.showerror("Error", f"ไม่สามารถเปิดไฟล์ได้:\n{e}")
+
+    def _delete_doc_attachment(self, cat_key):
+        lb = self._doc_listboxes[cat_key]
+        sel = lb.curselection()
+        if not sel:
+            messagebox.showwarning("เตือน", "กรุณาเลือกไฟล์ที่ต้องการลบ")
+            return
+        idx = sel[0]
+        item = self._doc_data[cat_key][idx]
+        fname = os.path.basename(item["file_path"])
+        if not messagebox.askyesno("ยืนยัน", f"ต้องการลบไฟล์ '{fname}' ใช่หรือไม่?"):
+            return
+        if hr_database.delete_document(item["doc_id"]):
+            try:
+                if os.path.exists(item["file_path"]):
+                    os.remove(item["file_path"])
+            except Exception:
+                pass
+            self._load_doc_attachments()
+        else:
+            messagebox.showerror("Error", "ลบข้อมูลล้มเหลว")
+
+    # ------------------------------------------------------------------
+
     def _upload_guarantee_doc(self):
         emp_id = self.emp_id_entry.get()
         if not emp_id:
@@ -2328,6 +2488,7 @@ class EmployeeModule(ttk.Frame):
         self._check_score(self.probation_score_entry, self.probation_status_label)
         self._check_score(self.probation_score_2_entry, self.probation_status_2_label)
         self._load_warning_doc_status()
+        self._load_doc_attachments()
 
         # --- 8. ประวัติการฝึกอบรม ---
         for item in self.training_tree.get_children():
@@ -2486,6 +2647,7 @@ class EmployeeModule(ttk.Frame):
         self._toggle_guarantee_fields() 
         self._load_warning_doc_status()
         self._load_guarantee_doc_status()
+        self._load_doc_attachments()
 
         self.probation_days_combo.set("90") 
         self.probation_end_date_label.config(text="-")
