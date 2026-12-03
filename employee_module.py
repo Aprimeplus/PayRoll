@@ -1751,21 +1751,24 @@ class EmployeeModule(ttk.Frame):
                  bg="#2E75B6", fg="white", pady=18).pack(fill="both", expand=True)
 
         def do_upload():
+            error_title = None
             error_msg = None
             try:
                 if not os.path.exists(NETWORK_UPLOAD_PATH):
+                    error_title = "Network Error"
                     error_msg = (f"ไม่พบโฟลเดอร์เก็บไฟล์ที่ Server:\n{NETWORK_UPLOAD_PATH}\n\n"
                                  "กรุณาตรวจสอบการเชื่อมต่อเครือข่ายก่อนอัพโหลด")
                 else:
                     shutil.copy(source_path, dest_path)
             except Exception as e:
+                error_title = "Upload Failed"
                 error_msg = str(e)
 
             def on_done():
                 try: overlay.destroy()
                 except: pass
                 if error_msg:
-                    messagebox.showerror("Upload Failed", error_msg)
+                    messagebox.showerror(error_title, error_msg)
                 else:
                     if hr_database.add_employee_document(emp_id, desc, dest_path):
                         self._load_doc_attachments()
