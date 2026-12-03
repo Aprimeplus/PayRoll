@@ -986,34 +986,6 @@ class EmployeeModule(ttk.Frame):
         ttk.Radiobutton(type_frame, text="กระแสรายวัน", variable=self.account_type_var, 
                        value="กระแสรายวัน").pack(side="left")
         
-        leave_frame = ttk.LabelFrame(scroll_frame, text="  🌴 จำนวนสิทธิ์การลา (ต่อปี)  ", padding=20)
-        leave_frame.pack(fill="x", pady=(0, 15))
-        row = 0
-        ttk.Label(leave_frame, text="ลาพักร้อนประจำปี:", font=("Segoe UI", 10)).grid(row=row, column=0, sticky="e", padx=(0, 10), pady=10)
-        self.leave_annual_entry = ttk.Entry(leave_frame, width=10, font=("Segoe UI", 10))
-        self.leave_annual_entry.grid(row=row, column=1, sticky="w", pady=10)
-        ttk.Label(leave_frame, text="วัน", font=("Segoe UI", 10)).grid(row=row, column=2, sticky="w", padx=5, pady=10)
-        row += 1
-        ttk.Label(leave_frame, text="ลาป่วย:", font=("Segoe UI", 10)).grid(row=row, column=0, sticky="e", padx=(0, 10), pady=10)
-        self.leave_sick_entry = ttk.Entry(leave_frame, width=10, font=("Segoe UI", 10))
-        self.leave_sick_entry.grid(row=row, column=1, sticky="w", pady=10)
-        ttk.Label(leave_frame, text="วัน", font=("Segoe UI", 10)).grid(row=row, column=2, sticky="w", padx=5, pady=10)
-        row += 1
-        ttk.Label(leave_frame, text="ลากิจ:", font=("Segoe UI", 10)).grid(row=row, column=0, sticky="e", padx=(0, 10), pady=10)
-        self.leave_personal_entry = ttk.Entry(leave_frame, width=10, font=("Segoe UI", 10))
-        self.leave_personal_entry.grid(row=row, column=1, sticky="w", pady=10)
-        ttk.Label(leave_frame, text="วัน", font=("Segoe UI", 10)).grid(row=row, column=2, sticky="w", padx=5, pady=10)
-        row = 0
-        ttk.Label(leave_frame, text="ลาบวช:", font=("Segoe UI", 10)).grid(row=row, column=3, sticky="e", padx=(20, 10), pady=10)
-        self.leave_ordination_entry = ttk.Entry(leave_frame, width=10, font=("Segoe UI", 10))
-        self.leave_ordination_entry.grid(row=row, column=4, sticky="w", pady=10)
-        ttk.Label(leave_frame, text="วัน", font=("Segoe UI", 10)).grid(row=row, column=5, sticky="w", padx=5, pady=10)
-        row += 1
-        ttk.Label(leave_frame, text="ลาคลอด:", font=("Segoe UI", 10)).grid(row=row, column=3, sticky="e", padx=(20, 10), pady=10)
-        self.leave_maternity_entry = ttk.Entry(leave_frame, width=10, font=("Segoe UI", 10))
-        self.leave_maternity_entry.grid(row=row, column=4, sticky="w", pady=10)
-        ttk.Label(leave_frame, text="วัน", font=("Segoe UI", 10)).grid(row=row, column=5, sticky="w", padx=5, pady=10)
-
         sso_frame = ttk.LabelFrame(scroll_frame, text="  📋 ข้อมูลประกันสังคม  ", padding=20)
         sso_frame.pack(fill="x", pady=(0, 15))
 
@@ -1061,6 +1033,35 @@ class EmployeeModule(ttk.Frame):
         scroll_frame.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
         canvas.create_window((0, 0), window=scroll_frame, anchor="nw")
         canvas.configure(yscrollcommand=scrollbar.set)
+
+        # --- จำนวนสิทธิ์การลา (ต่อปี) ---
+        quota_frame = ttk.LabelFrame(scroll_frame, text="  🌴 จำนวนสิทธิ์การลา (ต่อปี)  ", padding=20)
+        quota_frame.pack(fill="x", pady=(0, 15))
+        row = 0
+        ttk.Label(quota_frame, text="ลาพักร้อนประจำปี:", font=("Segoe UI", 10)).grid(row=row, column=0, sticky="e", padx=(0, 10), pady=10)
+        self.leave_annual_entry = ttk.Entry(quota_frame, width=10, font=("Segoe UI", 10))
+        self.leave_annual_entry.grid(row=row, column=1, sticky="w", pady=10)
+        ttk.Label(quota_frame, text="วัน", font=("Segoe UI", 10)).grid(row=row, column=2, sticky="w", padx=5, pady=10)
+        row += 1
+        ttk.Label(quota_frame, text="ลาป่วย:", font=("Segoe UI", 10)).grid(row=row, column=0, sticky="e", padx=(0, 10), pady=10)
+        self.leave_sick_entry = ttk.Entry(quota_frame, width=10, font=("Segoe UI", 10))
+        self.leave_sick_entry.grid(row=row, column=1, sticky="w", pady=10)
+        ttk.Label(quota_frame, text="วัน", font=("Segoe UI", 10)).grid(row=row, column=2, sticky="w", padx=5, pady=10)
+        row += 1
+        ttk.Label(quota_frame, text="ลากิจ:", font=("Segoe UI", 10)).grid(row=row, column=0, sticky="e", padx=(0, 10), pady=10)
+        self.leave_personal_entry = ttk.Entry(quota_frame, width=10, font=("Segoe UI", 10))
+        self.leave_personal_entry.grid(row=row, column=1, sticky="w", pady=10)
+        ttk.Label(quota_frame, text="วัน", font=("Segoe UI", 10)).grid(row=row, column=2, sticky="w", padx=5, pady=10)
+        row = 0
+        ttk.Label(quota_frame, text="ลาบวช:", font=("Segoe UI", 10)).grid(row=row, column=3, sticky="e", padx=(20, 10), pady=10)
+        self.leave_ordination_entry = ttk.Entry(quota_frame, width=10, font=("Segoe UI", 10))
+        self.leave_ordination_entry.grid(row=row, column=4, sticky="w", pady=10)
+        ttk.Label(quota_frame, text="วัน", font=("Segoe UI", 10)).grid(row=row, column=5, sticky="w", padx=5, pady=10)
+        row += 1
+        ttk.Label(quota_frame, text="ลาคลอด:", font=("Segoe UI", 10)).grid(row=row, column=3, sticky="e", padx=(20, 10), pady=10)
+        self.leave_maternity_entry = ttk.Entry(quota_frame, width=10, font=("Segoe UI", 10))
+        self.leave_maternity_entry.grid(row=row, column=4, sticky="w", pady=10)
+        ttk.Label(quota_frame, text="วัน", font=("Segoe UI", 10)).grid(row=row, column=5, sticky="w", padx=5, pady=10)
 
         # --- (!! "ผ่าตัด" กรอบบันทึกการลา) !! ---
         leave_frame = ttk.LabelFrame(scroll_frame, text="  📝 บันทึกการลา (ป่วย/กิจ/พักร้อน)  ", padding=20)
