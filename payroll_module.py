@@ -1392,12 +1392,18 @@ class PayrollModule(ttk.Frame):
 
                 # บันทึกลง DB แยกตามเดือน/ปี
                 y_ce, m_int = self._get_selected_dates()
+                db_ok = True
                 if y_ce and m_int:
-                    hr_database.save_payroll_manual_input(emp_id_real, y_ce, m_int, new_data)
+                    db_ok = hr_database.save_payroll_manual_input(emp_id_real, y_ce, m_int, new_data)
 
                 popup.destroy()
-                messagebox.showinfo("สำเร็จ", "บันทึกข้อมูลแล้ว กรุณากดปุ่ม 'ประมวลผล' เพื่ออัปเดตยอด")
-            except: messagebox.showerror("Error", "กรุณากรอกตัวเลขให้ถูกต้อง (ห้ามมีตัวหนังสือในช่องยอดเงิน)")
+                if db_ok:
+                    messagebox.showinfo("สำเร็จ", "บันทึกข้อมูลแล้ว กรุณากดปุ่ม 'ประมวลผล' เพื่ออัปเดตยอด")
+                else:
+                    messagebox.showwarning("บันทึกลงฐานข้อมูลไม่สำเร็จ",
+                                           "ข้อมูลถูกเก็บไว้ชั่วคราวในหน้าจอนี้เท่านั้น และจะหายเมื่อปิดโปรแกรม\nกรุณาแจ้งผู้ดูแลระบบ")
+            except ValueError:
+                messagebox.showerror("Error", "กรุณากรอกตัวเลขให้ถูกต้อง (ห้ามมีตัวหนังสือในช่องยอดเงิน)")
 
         ttk.Button(main_frame, text="💾 บันทึกยอด", command=save_popup).pack(pady=20)
 
@@ -1430,7 +1436,7 @@ class PayrollModule(ttk.Frame):
 
         # 2. โหลดข้อมูล Manual Inputs จาก DB ให้ทันสมัย (เพื่อให้ commission/OT ที่กรอกไว้ติดมาด้วย)
         try:
-            saved_inputs = hr_database.load_payroll_manual_inputs(current_month, current_year)
+            saved_inputs = hr_database.load_payroll_manual_inputs(current_year, current_month)
             if saved_inputs:
                 merged = dict(saved_inputs)
                 merged.update(self.payroll_inputs)

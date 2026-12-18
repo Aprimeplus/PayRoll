@@ -4215,14 +4215,19 @@ def save_payroll_manual_input(emp_id, year, month, data):
     conn = get_db_connection()
     if not conn: return False
     try:
+        num_cols = [f"{k}_{p}" for k in ("ot", "commission", "incentive", "diligence", "bonus",
+                                          "housing_income", "other_income", "tax", "provident_fund",
+                                          "loan", "housing_deduct", "other_deduct") for p in (1, 2)]
+        cols = ["emp_id", "year", "month"] + num_cols + ["remark", "note", "data_json"]
+        vals = [str(emp_id), year, month] + [float(data.get(c, 0) or 0) for c in num_cols] + \
+               [data.get("remark", ""), data.get("note", ""), json.dumps(data)]
+        updates = ", ".join(f"{c} = EXCLUDED.{c}" for c in cols[3:])
         with conn.cursor() as cur:
-            cur.execute("""
-                INSERT INTO payroll_manual_inputs (emp_id, year, month, input_data, updated_at)
-                VALUES (%s, %s, %s, %s::jsonb, CURRENT_TIMESTAMP)
-                ON CONFLICT (emp_id, year, month) DO UPDATE SET
-                    input_data = EXCLUDED.input_data,
-                    updated_at = CURRENT_TIMESTAMP
-            """, (str(emp_id), year, month, json.dumps(data)))
+            cur.execute(f"""
+                INSERT INTO payroll_manual_inputs ({", ".join(cols)})
+                VALUES ({", ".join(["%s"] * len(cols))})
+                ON CONFLICT (emp_id, month, year) DO UPDATE SET {updates}
+            """, vals)
         conn.commit()
         return True
     except Exception as e:
@@ -4238,12 +4243,23 @@ def load_payroll_manual_inputs(year, month):
     conn = get_db_connection()
     if not conn: return {}
     try:
-        with conn.cursor(cursor_factory=RealDictCursor) as cur:
-            cur.execute("""
-                SELECT emp_id, input_data FROM payroll_manual_inputs
-                WHERE year = %s AND month = %s
-            """, (year, month))
-            return {str(r['emp_id']): r['input_data'] for r in cur.fetchall()}
+        import json
+        with conn.cursor(cursor_factory=extras.RealDictCursor) as cur:
+            cur.execute("SELECT * FROM payroll_manual_inputs WHERE year = %s AND month = %s", (year, month))
+            result = {}
+            for r in cur.fetchall():
+                data = {}
+                try:
+                    data = json.loads(r.get('data_json') or '{}')
+                except Exception:
+                    data = {}
+                if not data:
+                    data = {k: float(v or 0) for k, v in r.items()
+                            if k not in ('id', 'emp_id', 'month', 'year', 'remark', 'note', 'data_json')}
+                    data['remark'] = r.get('remark') or ''
+                    data['note'] = r.get('note') or ''
+                result[str(r['emp_id'])] = data
+            return result
     except Exception as e:
         print(f"Error load_payroll_manual_inputs: {e}")
         return {}
