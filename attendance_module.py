@@ -43,9 +43,13 @@ class AttendanceModule(ttk.Frame):
         """เปิดหน้าต่างจัดการประวัติการลา พร้อมตัวกรอง เดือน/ปี และฟังก์ชันแก้ไข"""
         win = tk.Toplevel(self)
         win.title("📜 จัดการประวัติการลา")
-        win.geometry("1100x700") # ขยายขนาดนิดหน่อย
         win.transient(self)
         win.grab_set()
+        w, h = 1100, 700
+        self.update_idletasks()
+        px = self.winfo_rootx() + (self.winfo_width() - w) // 2
+        py = self.winfo_rooty() + (self.winfo_height() - h) // 2
+        win.geometry(f"{w}x{h}+{px}+{py}")
 
         # --- ส่วนตัวกรอง (Filter) ---
         filter_frame = ttk.LabelFrame(win, text=" ตัวกรองข้อมูล ", padding=10)
@@ -83,52 +87,118 @@ class AttendanceModule(ttk.Frame):
         
         cols = ("id", "emp_id", "name", "date", "type", "days", "reason")
         self.history_tree = ttk.Treeview(tree_frame, columns=cols, show="headings")
-        
-        headers = ["ID", "รหัส", "ชื่อ-นามสกุล", "วันที่ลา", "ประเภท", "จำนวนวัน", "หมายเหตุ"]
-        widths = [50, 80, 200, 100, 100, 80, 250]
-        
+
+        headers = ["ID", "รหัส", "ชื่อ-นามสกุล", "วันที่", "ประเภท", "จำนวนวัน/นาที", "หมายเหตุ"]
+        widths = [50, 80, 200, 100, 120, 100, 250]
+
         for col, head, w in zip(cols, headers, widths):
             self.history_tree.heading(col, text=head)
-            self.history_tree.column(col, width=w)
-        
+            stretch = True if col == "reason" else False
+            self.history_tree.column(col, width=w, stretch=stretch)
+
+        # Tag สีแยกประเภท
+        self.history_tree.tag_configure('late_row', background='#FFF3CD')  # เหลืองอ่อน = มาสาย
+        self.history_tree.tag_configure('leave_row', background='#FFFFFF')  # ขาว = ลา
+
         # Scrollbar
         vsb = ttk.Scrollbar(tree_frame, orient="vertical", command=self.history_tree.yview)
         self.history_tree.configure(yscrollcommand=vsb.set)
         self.history_tree.pack(side="left", fill="both", expand=True)
         vsb.pack(side="right", fill="y")
 
+        # --- Tooltip แสดงหมายเหตุเต็มเมื่อ hover ---
+        _tip_win = [None]
+
+        def _show_tip(text, x, y):
+            _hide_tip()
+            if not text: return
+            tw = tk.Toplevel(win)
+            tw.wm_overrideredirect(True)
+            tw.wm_geometry(f"+{x+15}+{y+10}")
+            lbl = tk.Label(tw, text=text, background="#FFFACD", relief="solid",
+                           borderwidth=1, wraplength=400, justify="left",
+                           font=("Segoe UI", 9), padx=6, pady=4)
+            lbl.pack()
+            _tip_win[0] = tw
+
+        def _hide_tip(event=None):
+            if _tip_win[0]:
+                try: _tip_win[0].destroy()
+                except: pass
+                _tip_win[0] = None
+
+        def _on_tree_motion(event):
+            region = self.history_tree.identify_region(event.x, event.y)
+            item = self.history_tree.identify_row(event.y)
+            if region == "cell" and item:
+                vals = self.history_tree.item(item)['values']
+                reason = str(vals[6]) if len(vals) > 6 else ""
+                if reason and reason != "None":
+                    _show_tip(reason, event.x_root, event.y_root)
+                    return
+            _hide_tip()
+
+        self.history_tree.bind("<Motion>", _on_tree_motion)
+        self.history_tree.bind("<Leave>", _hide_tip)
+        win.bind("<Destroy>", _hide_tip)
+
         def load_data(event=None):
             for i in self.history_tree.get_children(): self.history_tree.delete(i)
-            
+
             # รับค่าจาก Filter
             selected_emp = self.history_emp_filter.get()
             target_id = selected_emp.split(" - ")[0] if selected_emp != "--- แสดงทั้งหมด ---" else None
-            
+
             # แปลงเดือนไทยเป็นเลข (ถ้าเลือก "ทุกเดือน" ให้เป็น None)
             selected_month_str = self.filter_month.get()
             target_month = self.MONTH_TO_INT.get(selected_month_str) if selected_month_str != "ทุกเดือน" else None
-            
+
             # แปลงปี พ.ศ. เป็น ค.ศ.
             target_year = int(self.filter_year.get()) - 543
-            
-            # เรียกฟังก์ชันใหม่ใน Database (ต้องไปเพิ่มฟังก์ชันนี้ใน hr_database.py ด้วยนะครับ)
-            # ถ้ายังไม่ได้ทำ ให้ใช้ของเดิมไปก่อน แล้วค่อยไปแก้ทีหลัง
-            # history = hr_database.get_leave_history_filtered(target_id, target_month, target_year) 
-            
-            # *ชั่วคราว: ใช้ฟังก์ชันเดิมแล้วกรองด้วย Python (ถ้าข้อมูลไม่เยอะมาก)*
-            all_history = hr_database.get_employee_leave_history(target_id) # ฟังก์ชันเดิมดึงมาหมด
-            
-            for item in all_history:
-                # กรองเดือน/ปี
-                l_date = item['leave_date'] # เป็น datetime object
+
+            # --- โหลดประวัติการลา ---
+            all_leave = hr_database.get_employee_leave_history(target_id)
+            leave_rows = []
+            for item in all_leave:
+                l_date = item['leave_date']
                 if target_year and l_date.year != target_year: continue
                 if target_month and l_date.month != target_month: continue
-                
-                self.history_tree.insert("", "end", values=(
-                    item['leave_id'], item['emp_id'], f"{item['fname']} {item['lname']}",
-                    hr_database.date_to_thai_str(item['leave_date']),
-                    item['leave_type'], item['num_days'], item['reason']
-                ))
+                reason_clean = str(item['reason'] or '').replace('\n', ' ').replace('\r', '').strip()
+                leave_rows.append({
+                    'sort_date': l_date,
+                    'row_type': 'leave',
+                    'values': (
+                        item['leave_id'], item['emp_id'], f"{item['fname']} {item['lname']}",
+                        hr_database.date_to_thai_str(item['leave_date']),
+                        item['leave_type'], item['num_days'], reason_clean
+                    )
+                })
+
+            # --- โหลดประวัติมาสาย ---
+            all_late = hr_database.get_employee_late_history(target_id)
+            late_rows = []
+            for item in all_late:
+                l_date = item['late_date']
+                if target_year and l_date.year != target_year: continue
+                if target_month and l_date.month != target_month: continue
+                reason_clean = str(item['reason'] or '').replace('\n', ' ').replace('\r', '').strip()
+                late_rows.append({
+                    'sort_date': l_date,
+                    'row_type': 'late',
+                    'values': (
+                        item['late_id'], item['emp_id'], f"{item['fname']} {item['lname']}",
+                        hr_database.date_to_thai_str(item['late_date']),
+                        'มาสาย', f"{item['minutes_late']} นาที", reason_clean
+                    )
+                })
+
+            # รวมและเรียงตามวันที่ ล่าสุดก่อน
+            all_rows = leave_rows + late_rows
+            all_rows.sort(key=lambda r: r['sort_date'], reverse=True)
+
+            for r in all_rows:
+                tag = 'late_row' if r['row_type'] == 'late' else 'leave_row'
+                self.history_tree.insert("", "end", values=r['values'], tags=(tag, r['row_type']))
 
         # Bind Events (กดเลือกแล้วโหลดเลย)
         self.history_emp_filter.bind("<<ComboboxSelected>>", load_data)
@@ -146,10 +216,18 @@ class AttendanceModule(ttk.Frame):
             if not selected:
                 messagebox.showwarning("เตือน", "กรุณาเลือกรายการที่ต้องการลบ")
                 return
-            
-            vals = self.history_tree.item(selected[0])['values']
+
+            item_data = self.history_tree.item(selected[0])
+            vals = item_data['values']
+            tags = item_data['tags']
+            row_type = 'late' if 'late' in tags else 'leave'
+
             if messagebox.askyesno("ยืนยัน", f"ต้องการลบประวัติของ {vals[2]} วันที่ {vals[3]} ใช่หรือไม่?"):
-                if hr_database.delete_leave_record_by_id(vals[0]):
+                if row_type == 'late':
+                    success = hr_database.delete_late_record_by_id(vals[0])
+                else:
+                    success = hr_database.delete_leave_record_by_id(vals[0])
+                if success:
                     messagebox.showinfo("สำเร็จ", "ลบข้อมูลเรียบร้อยแล้ว")
                     load_data()
 
@@ -159,17 +237,90 @@ class AttendanceModule(ttk.Frame):
             if not selected:
                 messagebox.showwarning("เตือน", "กรุณาเลือกรายการที่ต้องการแก้ไข")
                 return
-            
-            # ดึงข้อมูลจาก Treeview
-            vals = self.history_tree.item(selected[0])['values']
-            item_id = vals[0] # คอลัมน์แรกคือ ID (ตรวจสอบว่าใช่ ID ของตาราง leave_records จริงไหม)
 
-            print(f"DEBUG: เลือกรายการ ID จาก Treeview = {item_id}") # <--- เช็คว่าได้ ID ถูกไหม
-            
+            item_data = self.history_tree.item(selected[0])
+            vals = item_data['values']
+            tags = item_data['tags']
+            row_type = 'late' if 'late' in tags else 'leave'
+
+            if row_type == 'late':
+                messagebox.showinfo("แจ้งเตือน", "ข้อมูลมาสายไม่รองรับการแก้ไขในหน้านี้\nกรุณาไปแก้ไขที่ส่วนบันทึกการมาสาย")
+                return
+
+            item_id = vals[0]
             self._open_edit_leave_popup(item_id, win, load_data)
+
+        def export_to_excel():
+            import openpyxl
+            from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+            from tkinter import filedialog
+            import os
+
+            rows = self.history_tree.get_children()
+            if not rows:
+                messagebox.showwarning("เตือน", "ไม่มีข้อมูลให้ Export")
+                return
+
+            filepath = filedialog.asksaveasfilename(
+                parent=win,
+                defaultextension=".xlsx",
+                filetypes=[("Excel files", "*.xlsx")],
+                initialfile="ประวัติการลา_มาสาย.xlsx",
+                title="บันทึกไฟล์ Excel"
+            )
+            if not filepath: return
+
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.title = "ประวัติการลา-มาสาย"
+
+            headers = ["ID", "รหัส", "ชื่อ-นามสกุล", "วันที่", "ประเภท", "จำนวนวัน/นาที", "หมายเหตุ"]
+            col_widths = [8, 10, 25, 14, 15, 16, 40]
+
+            # หัวตาราง
+            header_fill = PatternFill("solid", fgColor="2E75B6")
+            header_font = Font(bold=True, color="FFFFFF", size=11)
+            thin = Side(style="thin")
+            border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+            for ci, (h, w) in enumerate(zip(headers, col_widths), 1):
+                cell = ws.cell(row=1, column=ci, value=h)
+                cell.font = header_font
+                cell.fill = header_fill
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+                cell.border = border
+                ws.column_dimensions[chr(64 + ci)].width = w
+
+            ws.row_dimensions[1].height = 20
+
+            # ข้อมูล
+            late_fill = PatternFill("solid", fgColor="FFF3CD")
+            for ri, row_id in enumerate(rows, 2):
+                item = self.history_tree.item(row_id)
+                vals = item['values']
+                tags = item['tags']
+                is_late = 'late' in tags
+
+                for ci, val in enumerate(vals, 1):
+                    cell = ws.cell(row=ri, column=ci, value=str(val) if val != '' else '')
+                    cell.border = border
+                    cell.alignment = Alignment(vertical="center")
+                    if is_late:
+                        cell.fill = late_fill
+                    if ci in (1, 6):
+                        cell.alignment = Alignment(horizontal="center", vertical="center")
+
+            try:
+                wb.save(filepath)
+                messagebox.showinfo("สำเร็จ", f"Export เรียบร้อยแล้ว\n{os.path.basename(filepath)}")
+                os.startfile(filepath)
+            except Exception as e:
+                messagebox.showerror("Error", f"ไม่สามารถบันทึกได้: {e}")
+
         ttk.Button(btn_frame, text="❌ ลบรายการ", command=delete_entry).pack(side="right", padx=5)
-        ttk.Button(btn_frame, text="✏️ แก้ไข", command=edit_entry).pack(side="right", padx=5) # ปุ่มใหม่
+        ttk.Button(btn_frame, text="✏️ แก้ไข", command=edit_entry).pack(side="right", padx=5)
         ttk.Button(btn_frame, text="🔄 รีเฟรช", command=load_data).pack(side="right", padx=5)
+        ttk.Button(btn_frame, text="📤 Export Excel", command=export_to_excel).pack(side="left", padx=5)
 
     def _open_edit_leave_popup(self, leave_id, parent_win, refresh_callback):
         """(ฉบับแก้ไข V3) เพิ่ม 'เริ่มวันที่' ถึง 'สิ้นสุดวันที่' และคำนวณจำนวนวันอัตโนมัติ"""

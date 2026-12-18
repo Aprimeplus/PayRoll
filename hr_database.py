@@ -1515,6 +1515,24 @@ def delete_document(doc_id):
     finally:
         if conn: conn.close()
 
+def get_all_employee_documents(emp_id):
+    """ดึงเอกสารแนบทั้งหมดของพนักงาน (ทุก description)"""
+    conn = get_db_connection()
+    if not conn: return []
+    try:
+        with conn.cursor(cursor_factory=extras.DictCursor) as cursor:
+            cursor.execute(
+                "SELECT doc_id, description, file_path, uploaded_at FROM employee_documents "
+                "WHERE emp_id = %s ORDER BY uploaded_at DESC",
+                (emp_id,)
+            )
+            return [dict(r) for r in cursor.fetchall()]
+    except Exception as e:
+        print(f"Error get_all_employee_documents: {e}")
+        return []
+    finally:
+        conn.close()
+
 def add_employee_leave(emp_id, leave_date, leave_type, num_days, reason="", leave_start_time=None, leave_end_time=None):
     """
     (ฉบับแก้ไข V71.0 - Support Time Arguments)
@@ -4128,6 +4146,48 @@ def delete_leave_record_by_id(leave_id):
         print(f"Error deleting: {e}")
         return False
 
+def get_employee_late_history(emp_id=None):
+    """ดึงประวัติการมาสาย (รองรับกรองรายคน)"""
+    conn = get_db_connection()
+    if not conn: return []
+    try:
+        with conn.cursor(cursor_factory=extras.DictCursor) as cursor:
+            query = """
+                SELECT l.late_id, l.emp_id, e.fname, e.lname, l.late_date,
+                       l.minutes_late, l.reason
+                FROM employee_late_records l
+                JOIN employees e ON l.emp_id = e.emp_id
+                WHERE 1=1
+            """
+            params = []
+            if emp_id:
+                query += " AND l.emp_id = %s"
+                params.append(str(emp_id))
+            query += " ORDER BY l.late_date DESC"
+            cursor.execute(query, params)
+            return [dict(row) for row in cursor.fetchall()]
+    except Exception as e:
+        print(f"Error get_employee_late_history: {e}")
+        return []
+    finally:
+        conn.close()
+
+def delete_late_record_by_id(late_id):
+    """ลบประวัติมาสายตาม late_id"""
+    conn = get_db_connection()
+    if not conn: return False
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("DELETE FROM employee_late_records WHERE late_id = %s", (late_id,))
+        conn.commit()
+        return True
+    except Exception as e:
+        print(f"Error deleting late record: {e}")
+        conn.rollback()
+        return False
+    finally:
+        conn.close()
+
 def update_daily_remark(emp_id, work_date, remark_text):
     """บันทึกหมายเหตุรายวันจากหน้า Popup"""
     conn = get_db_connection()
@@ -4155,14 +4215,19 @@ def save_payroll_manual_input(emp_id, year, month, data):
     conn = get_db_connection()
     if not conn: return False
     try:
+        num_cols = [f"{k}_{p}" for k in ("ot", "commission", "incentive", "diligence", "bonus",
+                                          "housing_income", "other_income", "tax", "provident_fund",
+                                          "loan", "housing_deduct", "other_deduct") for p in (1, 2)]
+        cols = ["emp_id", "year", "month"] + num_cols + ["remark", "note", "data_json"]
+        vals = [str(emp_id), year, month] + [float(data.get(c, 0) or 0) for c in num_cols] + \
+               [data.get("remark", ""), data.get("note", ""), json.dumps(data)]
+        updates = ", ".join(f"{c} = EXCLUDED.{c}" for c in cols[3:])
         with conn.cursor() as cur:
-            cur.execute("""
-                INSERT INTO payroll_manual_inputs (emp_id, year, month, input_data, updated_at)
-                VALUES (%s, %s, %s, %s::jsonb, CURRENT_TIMESTAMP)
-                ON CONFLICT (emp_id, year, month) DO UPDATE SET
-                    input_data = EXCLUDED.input_data,
-                    updated_at = CURRENT_TIMESTAMP
-            """, (str(emp_id), year, month, json.dumps(data)))
+            cur.execute(f"""
+                INSERT INTO payroll_manual_inputs ({", ".join(cols)})
+                VALUES ({", ".join(["%s"] * len(cols))})
+                ON CONFLICT (emp_id, month, year) DO UPDATE SET {updates}
+            """, vals)
         conn.commit()
         return True
     except Exception as e:
@@ -4178,12 +4243,23 @@ def load_payroll_manual_inputs(year, month):
     conn = get_db_connection()
     if not conn: return {}
     try:
-        with conn.cursor(cursor_factory=RealDictCursor) as cur:
-            cur.execute("""
-                SELECT emp_id, input_data FROM payroll_manual_inputs
-                WHERE year = %s AND month = %s
-            """, (year, month))
-            return {str(r['emp_id']): r['input_data'] for r in cur.fetchall()}
+        import json
+        with conn.cursor(cursor_factory=extras.RealDictCursor) as cur:
+            cur.execute("SELECT * FROM payroll_manual_inputs WHERE year = %s AND month = %s", (year, month))
+            result = {}
+            for r in cur.fetchall():
+                data = {}
+                try:
+                    data = json.loads(r.get('data_json') or '{}')
+                except Exception:
+                    data = {}
+                if not data:
+                    data = {k: float(v or 0) for k, v in r.items()
+                            if k not in ('id', 'emp_id', 'month', 'year', 'remark', 'note', 'data_json')}
+                    data['remark'] = r.get('remark') or ''
+                    data['note'] = r.get('note') or ''
+                result[str(r['emp_id'])] = data
+            return result
     except Exception as e:
         print(f"Error load_payroll_manual_inputs: {e}")
         return {}

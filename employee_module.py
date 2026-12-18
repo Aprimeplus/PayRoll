@@ -8,13 +8,14 @@ from datetime import datetime
 import pandas as pd             
 from fpdf import FPDF          
 import os
+import threading
 import hr_database
 import json
 from custom_widgets import DateDropdown # <--- (Import เข้ามา)
 import shutil
 from datetime import datetime, timedelta, time # <--- (เพิ่ม time)
 
-NETWORK_UPLOAD_PATH = r"\\192.168.1.51\HR_System_Documents"
+NETWORK_UPLOAD_PATH = r"\\192.168.1.59\HR_System_Documents"
 
 class EmployeeModule(ttk.Frame):
 
@@ -512,9 +513,44 @@ class EmployeeModule(ttk.Frame):
         self.current_address_text.grid(row=1, column=1, sticky="w", pady=8)
         
         copy_btn = ttk.Button(address_frame, text="📋 คัดลอกจากที่อยู่บัตร", width=20,
-                             command=lambda: self.current_address_text.delete("1.0", tk.END) or 
+                             command=lambda: self.current_address_text.delete("1.0", tk.END) or
                                            self.current_address_text.insert("1.0", self.address_text.get("1.0", "end-1c")))
         copy_btn.grid(row=2, column=1, sticky="w", pady=5)
+
+        # --- เอกสารแนบ ---
+        doc_frame = ttk.LabelFrame(scroll_frame, text="  📎 เอกสารแนบ  ", padding=15)
+        doc_frame.pack(fill="both", expand=True, pady=(0, 15))
+
+        DOC_CATEGORIES = [
+            ("สำเนาบัตร ปปช", "id_copy"),
+            ("ทะเบียนบ้าน",   "house_reg"),
+            ("อื่นๆ",         "other"),
+        ]
+        self._doc_listboxes = {}
+        self._doc_data = {}  # cat_key → list of {doc_id, file_path, label}
+
+        for ci, (cat_label, cat_key) in enumerate(DOC_CATEGORIES):
+            cat_frame = ttk.LabelFrame(doc_frame, text=f"  {cat_label}  ", padding=8)
+            cat_frame.grid(row=0, column=ci, sticky="nsew", padx=6, pady=4)
+            doc_frame.columnconfigure(ci, weight=1)
+
+            lb = tk.Listbox(cat_frame, height=5, font=("Segoe UI", 9),
+                            selectmode="single", activestyle="none")
+            lb.pack(fill="both", expand=True, pady=(0, 5))
+            self._doc_listboxes[cat_key] = lb
+            self._doc_data[cat_key] = []
+
+            btn_row = ttk.Frame(cat_frame)
+            btn_row.pack(fill="x")
+            ttk.Button(btn_row, text="📂 อัพโหลด", width=10,
+                       command=lambda k=cat_key, l=cat_label: self._upload_doc_attachment(k, l)
+                       ).pack(side="left", padx=2)
+            ttk.Button(btn_row, text="👁 เปิดดู", width=8,
+                       command=lambda k=cat_key: self._view_doc_attachment(k)
+                       ).pack(side="left", padx=2)
+            ttk.Button(btn_row, text="🗑 ลบ", width=6,
+                       command=lambda k=cat_key: self._delete_doc_attachment(k)
+                       ).pack(side="left", padx=2)
 
         canvas.bind("<Enter>", lambda e, c=canvas: c.bind_all("<MouseWheel>", lambda ev: self._on_mousewheel(ev, c)))
         canvas.bind("<Leave>", lambda e: self.unbind_all("<MouseWheel>"))
@@ -950,34 +986,6 @@ class EmployeeModule(ttk.Frame):
         ttk.Radiobutton(type_frame, text="กระแสรายวัน", variable=self.account_type_var, 
                        value="กระแสรายวัน").pack(side="left")
         
-        leave_frame = ttk.LabelFrame(scroll_frame, text="  🌴 จำนวนสิทธิ์การลา (ต่อปี)  ", padding=20)
-        leave_frame.pack(fill="x", pady=(0, 15))
-        row = 0
-        ttk.Label(leave_frame, text="ลาพักร้อนประจำปี:", font=("Segoe UI", 10)).grid(row=row, column=0, sticky="e", padx=(0, 10), pady=10)
-        self.leave_annual_entry = ttk.Entry(leave_frame, width=10, font=("Segoe UI", 10))
-        self.leave_annual_entry.grid(row=row, column=1, sticky="w", pady=10)
-        ttk.Label(leave_frame, text="วัน", font=("Segoe UI", 10)).grid(row=row, column=2, sticky="w", padx=5, pady=10)
-        row += 1
-        ttk.Label(leave_frame, text="ลาป่วย:", font=("Segoe UI", 10)).grid(row=row, column=0, sticky="e", padx=(0, 10), pady=10)
-        self.leave_sick_entry = ttk.Entry(leave_frame, width=10, font=("Segoe UI", 10))
-        self.leave_sick_entry.grid(row=row, column=1, sticky="w", pady=10)
-        ttk.Label(leave_frame, text="วัน", font=("Segoe UI", 10)).grid(row=row, column=2, sticky="w", padx=5, pady=10)
-        row += 1
-        ttk.Label(leave_frame, text="ลากิจ:", font=("Segoe UI", 10)).grid(row=row, column=0, sticky="e", padx=(0, 10), pady=10)
-        self.leave_personal_entry = ttk.Entry(leave_frame, width=10, font=("Segoe UI", 10))
-        self.leave_personal_entry.grid(row=row, column=1, sticky="w", pady=10)
-        ttk.Label(leave_frame, text="วัน", font=("Segoe UI", 10)).grid(row=row, column=2, sticky="w", padx=5, pady=10)
-        row = 0
-        ttk.Label(leave_frame, text="ลาบวช:", font=("Segoe UI", 10)).grid(row=row, column=3, sticky="e", padx=(20, 10), pady=10)
-        self.leave_ordination_entry = ttk.Entry(leave_frame, width=10, font=("Segoe UI", 10))
-        self.leave_ordination_entry.grid(row=row, column=4, sticky="w", pady=10)
-        ttk.Label(leave_frame, text="วัน", font=("Segoe UI", 10)).grid(row=row, column=5, sticky="w", padx=5, pady=10)
-        row += 1
-        ttk.Label(leave_frame, text="ลาคลอด:", font=("Segoe UI", 10)).grid(row=row, column=3, sticky="e", padx=(20, 10), pady=10)
-        self.leave_maternity_entry = ttk.Entry(leave_frame, width=10, font=("Segoe UI", 10))
-        self.leave_maternity_entry.grid(row=row, column=4, sticky="w", pady=10)
-        ttk.Label(leave_frame, text="วัน", font=("Segoe UI", 10)).grid(row=row, column=5, sticky="w", padx=5, pady=10)
-
         sso_frame = ttk.LabelFrame(scroll_frame, text="  📋 ข้อมูลประกันสังคม  ", padding=20)
         sso_frame.pack(fill="x", pady=(0, 15))
 
@@ -1025,6 +1033,35 @@ class EmployeeModule(ttk.Frame):
         scroll_frame.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
         canvas.create_window((0, 0), window=scroll_frame, anchor="nw")
         canvas.configure(yscrollcommand=scrollbar.set)
+
+        # --- จำนวนสิทธิ์การลา (ต่อปี) ---
+        quota_frame = ttk.LabelFrame(scroll_frame, text="  🌴 จำนวนสิทธิ์การลา (ต่อปี)  ", padding=20)
+        quota_frame.pack(fill="x", pady=(0, 15))
+        row = 0
+        ttk.Label(quota_frame, text="ลาพักร้อนประจำปี:", font=("Segoe UI", 10)).grid(row=row, column=0, sticky="e", padx=(0, 10), pady=10)
+        self.leave_annual_entry = ttk.Entry(quota_frame, width=10, font=("Segoe UI", 10))
+        self.leave_annual_entry.grid(row=row, column=1, sticky="w", pady=10)
+        ttk.Label(quota_frame, text="วัน", font=("Segoe UI", 10)).grid(row=row, column=2, sticky="w", padx=5, pady=10)
+        row += 1
+        ttk.Label(quota_frame, text="ลาป่วย:", font=("Segoe UI", 10)).grid(row=row, column=0, sticky="e", padx=(0, 10), pady=10)
+        self.leave_sick_entry = ttk.Entry(quota_frame, width=10, font=("Segoe UI", 10))
+        self.leave_sick_entry.grid(row=row, column=1, sticky="w", pady=10)
+        ttk.Label(quota_frame, text="วัน", font=("Segoe UI", 10)).grid(row=row, column=2, sticky="w", padx=5, pady=10)
+        row += 1
+        ttk.Label(quota_frame, text="ลากิจ:", font=("Segoe UI", 10)).grid(row=row, column=0, sticky="e", padx=(0, 10), pady=10)
+        self.leave_personal_entry = ttk.Entry(quota_frame, width=10, font=("Segoe UI", 10))
+        self.leave_personal_entry.grid(row=row, column=1, sticky="w", pady=10)
+        ttk.Label(quota_frame, text="วัน", font=("Segoe UI", 10)).grid(row=row, column=2, sticky="w", padx=5, pady=10)
+        row = 0
+        ttk.Label(quota_frame, text="ลาบวช:", font=("Segoe UI", 10)).grid(row=row, column=3, sticky="e", padx=(20, 10), pady=10)
+        self.leave_ordination_entry = ttk.Entry(quota_frame, width=10, font=("Segoe UI", 10))
+        self.leave_ordination_entry.grid(row=row, column=4, sticky="w", pady=10)
+        ttk.Label(quota_frame, text="วัน", font=("Segoe UI", 10)).grid(row=row, column=5, sticky="w", padx=5, pady=10)
+        row += 1
+        ttk.Label(quota_frame, text="ลาคลอด:", font=("Segoe UI", 10)).grid(row=row, column=3, sticky="e", padx=(20, 10), pady=10)
+        self.leave_maternity_entry = ttk.Entry(quota_frame, width=10, font=("Segoe UI", 10))
+        self.leave_maternity_entry.grid(row=row, column=4, sticky="w", pady=10)
+        ttk.Label(quota_frame, text="วัน", font=("Segoe UI", 10)).grid(row=row, column=5, sticky="w", padx=5, pady=10)
 
         # --- (!! "ผ่าตัด" กรอบบันทึกการลา) !! ---
         leave_frame = ttk.LabelFrame(scroll_frame, text="  📝 บันทึกการลา (ป่วย/กิจ/พักร้อน)  ", padding=20)
@@ -1623,6 +1660,164 @@ class EmployeeModule(ttk.Frame):
             self.guarantee_upload_btn.config(text="อัปโหลด")
             self.current_guarantee_doc_id = None
             self.current_guarantee_file_path = None
+
+    # ---- เอกสารแนบ (สำเนาบัตร / ทะเบียนบ้าน / อื่นๆ) ----
+
+    _DOC_DESC_MAP = {
+        "id_copy":  "สำเนาบัตร ปปช",
+        "house_reg": "ทะเบียนบ้าน",
+        "other":    "อื่นๆ",
+    }
+
+    def _load_doc_attachments(self):
+        emp_id = self.emp_id_entry.get()
+        # ล้าง listbox ทุกหมวด
+        for k in self._doc_listboxes:
+            self._doc_listboxes[k].delete(0, tk.END)
+            self._doc_data[k] = []
+        if not emp_id:
+            return
+        docs = hr_database.get_all_employee_documents(emp_id)
+        for doc in docs:
+            desc = str(doc.get("description", ""))
+            cat_desc = desc.split("|", 1)[0]  # ตัดชื่อไฟล์ออกก่อนตรวจประเภท
+            if cat_desc == "สำเนาบัตร ปปช":
+                cat_key = "id_copy"
+            elif cat_desc == "ทะเบียนบ้าน":
+                cat_key = "house_reg"
+            elif cat_desc.startswith("อื่นๆ"):
+                cat_key = "other"
+            else:
+                continue  # ประเภทอื่น (guarantee, warning) ข้ามไป
+            # แสดงชื่อไฟล์เดิม + วันที่อัพโหลด
+            # description format: "category|original_name" (ใหม่) หรือ "category" (เก่า)
+            parts = desc.split("|", 1)
+            if len(parts) == 2:
+                display_name = parts[1]
+                cat_desc = parts[0]
+            else:
+                display_name = os.path.basename(doc["file_path"])
+                cat_desc = desc
+            note = cat_desc[len("อื่นๆ:"):].strip() if cat_desc.startswith("อื่นๆ:") else ""
+            uploaded_at = doc.get("uploaded_at")
+            date_str = uploaded_at.strftime("%d/%m/%y") if uploaded_at else ""
+            if note:
+                display = f"[{date_str}] {note} — {display_name}"
+            else:
+                display = f"[{date_str}] {display_name}"
+            self._doc_listboxes[cat_key].insert(tk.END, display)
+            self._doc_data[cat_key].append({
+                "doc_id": doc["doc_id"],
+                "file_path": doc["file_path"],
+            })
+
+    def _upload_doc_attachment(self, cat_key, cat_label):
+        emp_id = self.emp_id_entry.get()
+        if not emp_id:
+            messagebox.showwarning("ข้อผิดพลาด", "กรุณากรอกรหัสพนักงานก่อนอัปโหลดไฟล์")
+            return
+        # ถามโน้ตสำหรับ "อื่นๆ"
+        note = ""
+        if cat_key == "other":
+            note = simpledialog.askstring("หมายเหตุ", "ระบุชื่อ/รายละเอียดเอกสาร:", parent=self)
+            if note is None:
+                return
+            note = note.strip()
+        source_path = filedialog.askopenfilename(
+            title=f"เลือกไฟล์สำหรับ {cat_label}",
+            filetypes=[("เอกสาร", "*.pdf *.jpg *.jpeg *.png"), ("All Files", "*.*")]
+        )
+        if not source_path:
+            return
+
+        original_name = os.path.basename(source_path)
+        _, ext = os.path.splitext(original_name)
+        timestamp = int(datetime.now().timestamp())
+        unique_name = f"{emp_id}_{cat_key}_{timestamp}{ext}"
+        dest_path = os.path.join(NETWORK_UPLOAD_PATH, unique_name)
+        cat_desc = self._DOC_DESC_MAP.get(cat_key, cat_label)
+        if cat_key == "other" and note:
+            cat_desc = f"อื่นๆ:{note}"
+        desc = f"{cat_desc}|{original_name}"
+
+        # แสดง overlay "กำลังอัพโหลด..." ไม่ให้กดซ้ำ
+        overlay = tk.Toplevel(self)
+        overlay.overrideredirect(True)
+        overlay.grab_set()
+        self.update_idletasks()
+        ox = self.winfo_rootx() + self.winfo_width() // 2 - 120
+        oy = self.winfo_rooty() + self.winfo_height() // 2 - 30
+        overlay.geometry(f"240x60+{ox}+{oy}")
+        tk.Label(overlay, text="⏳ กำลังอัพโหลด...", font=("Segoe UI", 11),
+                 bg="#2E75B6", fg="white", pady=18).pack(fill="both", expand=True)
+
+        def do_upload():
+            error_title = None
+            error_msg = None
+            try:
+                if not os.path.exists(NETWORK_UPLOAD_PATH):
+                    error_title = "Network Error"
+                    error_msg = (f"ไม่พบโฟลเดอร์เก็บไฟล์ที่ Server:\n{NETWORK_UPLOAD_PATH}\n\n"
+                                 "กรุณาตรวจสอบการเชื่อมต่อเครือข่ายก่อนอัพโหลด")
+                else:
+                    shutil.copy(source_path, dest_path)
+            except Exception as e:
+                error_title = "Upload Failed"
+                error_msg = str(e)
+
+            def on_done():
+                try: overlay.destroy()
+                except: pass
+                if error_msg:
+                    messagebox.showerror(error_title, error_msg)
+                else:
+                    if hr_database.add_employee_document(emp_id, desc, dest_path):
+                        self._load_doc_attachments()
+                    else:
+                        messagebox.showerror("Error", "บันทึกข้อมูลล้มเหลว")
+
+            self.after(0, on_done)
+
+        threading.Thread(target=do_upload, daemon=True).start()
+
+    def _view_doc_attachment(self, cat_key):
+        lb = self._doc_listboxes[cat_key]
+        sel = lb.curselection()
+        if not sel:
+            messagebox.showwarning("เตือน", "กรุณาเลือกไฟล์ที่ต้องการเปิด")
+            return
+        idx = sel[0]
+        file_path = self._doc_data[cat_key][idx]["file_path"]
+        if not os.path.exists(file_path):
+            messagebox.showerror("ไม่พบไฟล์", f"ไม่พบไฟล์:\n{file_path}")
+            return
+        try:
+            os.startfile(file_path)
+        except Exception as e:
+            messagebox.showerror("Error", f"ไม่สามารถเปิดไฟล์ได้:\n{e}")
+
+    def _delete_doc_attachment(self, cat_key):
+        lb = self._doc_listboxes[cat_key]
+        sel = lb.curselection()
+        if not sel:
+            messagebox.showwarning("เตือน", "กรุณาเลือกไฟล์ที่ต้องการลบ")
+            return
+        idx = sel[0]
+        item = self._doc_data[cat_key][idx]
+        fname = os.path.basename(item["file_path"])
+        if not messagebox.askyesno("ยืนยัน", f"ต้องการลบไฟล์ '{fname}' ใช่หรือไม่?"):
+            return
+        if hr_database.delete_document(item["doc_id"]):
+            try:
+                if os.path.exists(item["file_path"]):
+                    os.remove(item["file_path"])
+            except Exception:
+                pass
+            self._load_doc_attachments()
+        else:
+            messagebox.showerror("Error", "ลบข้อมูลล้มเหลว")
+
+    # ------------------------------------------------------------------
 
     def _upload_guarantee_doc(self):
         emp_id = self.emp_id_entry.get()
@@ -2328,6 +2523,7 @@ class EmployeeModule(ttk.Frame):
         self._check_score(self.probation_score_entry, self.probation_status_label)
         self._check_score(self.probation_score_2_entry, self.probation_status_2_label)
         self._load_warning_doc_status()
+        self._load_doc_attachments()
 
         # --- 8. ประวัติการฝึกอบรม ---
         for item in self.training_tree.get_children():
@@ -2486,6 +2682,7 @@ class EmployeeModule(ttk.Frame):
         self._toggle_guarantee_fields() 
         self._load_warning_doc_status()
         self._load_guarantee_doc_status()
+        self._load_doc_attachments()
 
         self.probation_days_combo.set("90") 
         self.probation_end_date_label.config(text="-")
